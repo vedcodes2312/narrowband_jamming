@@ -1,0 +1,75 @@
+ble_narrowband/
+│
+├── CLAUDE.md                              # Coding standards
+├── README.md                              # Project documentation
+├── STRUCTURE.md                           # Integration guide
+├── PROJECT_SUMMARY.txt                    # Implementation status
+├── directory_structure.txt                # This file
+├── pyproject.toml                         # Project metadata & build config
+├── requirements.txt                       # Python package dependencies
+├── .gitignore                             # Git ignore rules
+├── equations.pdf                          # Mathematical specification (23 equations)
+│
+├── configs/
+│   └── simulation.yaml                    # Comprehensive simulation config ✓
+│
+├── src/
+│   ├── __init__.py                        # Top-level package init
+│   ├── main.py                            # CLI entry point (4 scenarios) ✓
+│   │
+│   ├── physics/                           # Core physics simulation ✓
+│   │   ├── __init__.py                    # Package exports
+│   │   ├── constants.py                   # 50+ BLE & physical constants ✓
+│   │   ├── equations.py                   # All 23 equations (Eq. 1-23) ✓
+│   │   └── bluetooth.py                   # BLEPhysicsEngine + SimulationConfig ✓
+│   │
+│   ├── preprocessing/                     # Data pipeline ✓
+│   │   ├── __init__.py                    # Package exports
+│   │   ├── loader.py                      # CSV / JSON loader
+│   │   ├── validator.py                   # Physics-constraint validation
+│   │   ├── cleaner.py                     # NaN/Inf removal, outlier clipping
+│   │   ├── feature_engineering.py         # 14-feature state vector extraction
+│   │   └── exporter.py                    # CSV / JSON / NumPy export
+│   │
+│   ├── visualization/                     # Analysis & reporting ✓
+│   │   ├── __init__.py                    # Package exports
+│   │   ├── plots.py                       # Link perf + power sweep plots
+│   │   ├── statistics.py                  # Histograms, CDFs, box plots, heatmaps
+│   │   └── reports.py                     # Self-contained HTML report generator
+│   │
+│   └── utils/                             # Shared utilities ✓
+│       ├── __init__.py                    # Package exports
+│       ├── units.py                       # UnitConverter, Logger, Validators, etc.
+│       ├── exceptions.py                  # Custom exception hierarchy
+│       ├── logger.py                      # LoggerFactory (rotating file handler)
+│       └── helpers.py                     # Seeds, chunking, YAML I/O, misc
+│
+├── tests/                                 # pytest test suite ✓
+│   ├── __init__.py
+│   ├── conftest.py                        # Shared fixtures
+│   ├── test_equations.py                  # All 23 equations
+│   ├── test_metrics.py                    # BER/PER/SNR/SINR/RSSI pipeline
+│   ├── test_power.py                      # Friis, thermal noise, unit conversions
+│   ├── test_channel.py                    # AWGN, CW jammer, composite signal
+│   └── test_dataset.py                    # Loader, validator, cleaner, exporter
+│
+├── data/
+│   ├── raw/                               # Raw simulation outputs
+│   ├── processed/                         # Cleaned & engineered datasets
+│   ├── external/                          # Reference / benchmark data
+│   └── sample/                            # Sample datasets for testing
+│
+├── notebooks/
+│   ├── 01_mathematical_model.ipynb        # Verify all 23 equations
+│   ├── 02_feature_engineering.ipynb       # State space & features
+│   └── 03_model_training.ipynb            # RL training pipeline
+│
+└── outputs/
+    ├── figures/                           # Generated plots (PNG)
+    ├── reports/                           # HTML simulation reports
+    ├── logs/                              # Simulation log files
+    └── datasets/                          # RL training datasets
+
+Legend:
+  ✓  = Implemented and tested
+  (blank) = Directory exists, files generated on first run

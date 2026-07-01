@@ -1,0 +1,670 @@
+================================================================================
+   BLE NARROWBAND JAMMING — PROJECT DEVELOPMENT REFERENCE DOCUMENT
+================================================================================
+
+Project  : bluetooth_ai_agent (ble_narrowband)
+Version  : 0.1.0
+Date     : June 2026
+Status   : Phase 1 + Phase 2 Complete | Phase 3 (Visualization) Complete
+           Phase 4 (Utils) Complete | Phase 5 (Tests) Complete
+           Next: Phase 6 — Machine Learning (ML Baselines)
+
+This document is a complete technical reference for AI-assisted and human
+development. It summarises everything built so far and maps out the full
+development roadmap from classical ML through Deep RL to autonomous Agents.
+
+Keep this file updated as phases are completed.
+
+================================================================================
+  SECTION 1: WHAT HAS BEEN BUILT (Phases 1–5)
+================================================================================
+
+------------------------------------------------------------
+PHASE 1 — CORE PHYSICS ENGINE (✓ COMPLETE)
+------------------------------------------------------------
+
+Goal: Model the full BLE radio link mathematically.
+
+Files:
+  src/physics/constants.py        — 50+ BLE v5.4 & physical constants
+  src/physics/equations.py        — All 23 equations across 4 classes
+  src/physics/bluetooth.py        — BLEPhysicsEngine + SimulationConfig
+  src/utils/units.py              — UnitConverter, Logger, Validators, etc.
+  src/main.py                     — CLI with 4 runnable scenarios
+  configs/simulation.yaml         — Full YAML simulation configuration
+
+Equations Implemented (23 total):
+
+  TRANSMITTER CHAIN (Eq. 1–6):
+    Eq. 1  binary_source_vector       — Random bit payload generation
+    Eq. 2  data_whitening             — LFSR-based XOR scrambling
+    Eq. 3  nrz_mapping                — Binary → bipolar NRZ symbols
+    Eq. 4  gaussian_filter_response   — Gaussian pulse-shaping (BT=0.5)
+    Eq. 5  gfsk_modulation            — GFSK constant-envelope modulation
+    Eq. 6  afh_frequency_map          — AFH channel-to-frequency (40 ch)
+
+  RF CHANNEL & JAMMING (Eq. 7–19):
+    Eq. 7  cw_jammer                  — CW tone jammer j(t) = Aj·cos(ωt+φ)
+    Eq. 8  awgn                       — Additive White Gaussian Noise
+    Eq. 9  thermal_noise_power        — P_n = k·T·B (Johnson-Nyquist)
+    Eq. 10 composite_received_signal  — r(t) = s(t) + j(t) + n(t)
+    Eq. 11 signal_power               — P_s = E[|s|²]
+    Eq. 12 jammer_power               — P_j = E[|j|²] = A_j²/2
+    Eq. 13 received_power             — P_r = P_s + P_j + P_n
+    Eq. 14 wavelength                 — λ = c/f
+    Eq. 15 friis_path_loss            — P_r = P_t·G_t·G_r·(λ/4πd)²
+    Eq. 16 rssi_mapping               — RSSI = 10·log10(P_r) + 30 [dBm]
+    Eq. 17 snr                        — SNR = P_s / P_n
+    Eq. 18 jsr                        — JSR = P_j / P_s
+    Eq. 19 sinr                       — SINR = P_s / (P_j + P_n)
+
+  LINK PERFORMANCE (Eq. 20–21):
+    Eq. 20 bit_error_rate             — BER = N_errors / N_bits
+    Eq. 21 packet_error_rate          — PER = 1 - (1 - BER)^L
+
+  AI ENGINE (Sec. 22–23):
+    Sec.22 state_vector               — 14-feature state: [RSSI, Ps, Pj, Pn,
+                                        Pr, d, fc, B, T, SNR, JSR, SINR, BER, PER]
+    Eq. 23 reward_function            — R = w1·PSR + w2·SINR_dB - w3·P_t
+
+Bug Fixed (during Phase 5):
+  - bluetooth.py line 103: dead code `RFChannelEquations.__dict__` removed
+  - equations.py friis_path_loss: DEFAULT_TX_ANTENNA_GAIN was 0 (dBi int)
+    multiplied directly as linear, giving P_r = 0.  Fixed: default is now
+    1.0 (isotropic, 0 dBi in linear scale); bluetooth.py converts dBi→linear
+    via 10^(G/10) before passing to Friis.
+
+------------------------------------------------------------
+PHASE 2 — DATA PIPELINE (✓ COMPLETE)
+------------------------------------------------------------
+
+Goal: Turn raw simulation outputs into clean ML-ready datasets.
+
+Files:
+  src/preprocessing/__init__.py
+  src/preprocessing/loader.py          — CSV / JSON loader (SimulationDataLoader)
+  src/preprocessing/validator.py       — Physics-constraint validator
+  src/preprocessing/cleaner.py         — NaN/Inf removal, outlier clipping,
+                                          deduplication (DataCleaner)
+  src/preprocessing/feature_engineering.py — 14-feature extraction + min-max
+                                              normalisation (FeatureEngineer →
+                                              FeatureMatrix dataclass)
+  src/preprocessing/exporter.py        — CSV / JSON / NumPy .npy export
+                                          (DataExporter)
+
+Pipeline flow:
+  Raw file(s) → SimulationDataLoader
+             → SimulationDataValidator  (splits valid / invalid)
+             → DataCleaner              (remove NaN/Inf, clip, dedup)
+             → FeatureEngineer          (extract + normalise 14 features)
+             → DataExporter             (CSV / JSON / NumPy)
+
+------------------------------------------------------------
+PHASE 3 — VISUALIZATION (✓ COMPLETE)
+------------------------------------------------------------
+
+Goal: Diagnostic and publication-quality figures.
+
+Files:
+  src/visualization/__init__.py
+  src/visualization/plots.py        — LinkPerformancePlotter: BER vs SNR/SINR,
+                                       PER vs SINR, RSSI vs distance
+                                     — PowerSweepPlotter: SINR+PER vs jammer
+                                       power (dual-axis), reward vs Tx power
+  src/visualization/statistics.py   — StatisticsPlotter: histograms, CDFs,
+                                       box plots, Pearson correlation heatmap
+  src/visualization/reports.py      — ReportGenerator: self-contained HTML
+                                       report with embedded base64 figures,
+                                       summary tables, and text sections
+
+------------------------------------------------------------
+PHASE 4 — UTILS (✓ COMPLETE)
+------------------------------------------------------------
+
+Files:
+  src/utils/exceptions.py   — Exception hierarchy:
+                               BLESimulationError (base)
+                               ├── ConfigurationError
+                               ├── PhysicsConstraintError
+                               ├── DataValidationError
+                               ├── DataExportError
+                               ├── DataLoadError
+                               └── VisualisationError
+  src/utils/logger.py       — LoggerFactory with rotating file handler,
+                               idempotent configuration, module-level loggers
+  src/utils/helpers.py      — set_global_seed, generate_packet_seeds,
+                               chunked, load_yaml_config, save_yaml_config,
+                               clamp, safe_log10, db_ratio,
+                               ensure_output_directory
+
+------------------------------------------------------------
+PHASE 5 — TEST SUITE (✓ COMPLETE)
+------------------------------------------------------------
+
+Files:
+  tests/conftest.py           — Shared fixtures (engine, configs, sample data)
+  tests/test_equations.py     — All 23 equations (normal, edge, failure cases)
+  tests/test_metrics.py       — BER/PER/SNR/SINR/RSSI through physics engine
+  tests/test_power.py         — Friis, thermal noise, unit conversions
+  tests/test_channel.py       — AWGN, CW jammer, composite signal, integration
+  tests/test_dataset.py       — Full pipeline: loader, validator, cleaner,
+                                 feature engineer, exporter
+
+Test count: 147 tests
+Result    : 147 passed (after Friis bug fix)
+Framework : pytest with pythonpath = ["."] in pyproject.toml
+
+Run tests: python -m pytest tests/ -v --tb=short
+
+================================================================================
+  SECTION 2: HOW THE SIMULATION WORKS (Quick Reference)
+================================================================================
+
+  config = SimulationConfig(tx_power=10e-3, distance=10, enable_jammer=True,
+                             jammer_power=50e-3)
+  engine = BLEPhysicsEngine(config)
+  result = engine.simulate_packet(seed=42)
+
+  result keys:
+    carrier_frequency, modulation_index, payload_bits
+    ps, pj, pn, pr             # Powers (W)
+    rssi                        # dBm
+    snr_db, jsr_db, sinr_db    # dB
+    ber, per, psr               # Probabilities
+
+  state  = engine.get_state_vector(result)  # np.ndarray, shape (14,)
+  reward = engine.get_reward(result)        # float (Eq. 23)
+
+  # Generate ML dataset
+  from src.preprocessing import SimulationDataLoader, SimulationDataValidator,
+                                  DataCleaner, FeatureEngineer, DataExporter
+
+================================================================================
+  SECTION 3: FULL DEVELOPMENT ROADMAP
+================================================================================
+
+The roadmap follows a structured progression:
+  Classical ML Baselines → Deep Learning → Deep Reinforcement Learning → Agents
+
+Each phase builds on the previous. The physics engine and data pipeline are the
+shared foundation for all phases.
+
+------------------------------------------------------------
+PHASE 6 — CLASSICAL ML BASELINES
+  Status: NOT STARTED
+  Target location: src/models/ml_baselines/
+------------------------------------------------------------
+
+Goal: Establish interpretable performance benchmarks before using neural nets.
+      These will be the baseline that deep models must beat.
+
+6.1 Dataset Generation
+    - Run simulate_multiple_packets(n_packets=50_000, seed=0) across a grid:
+        distance ∈ [1, 5, 10, 20, 50, 100] m
+        jammer_power ∈ [0, 1, 5, 10, 50, 100] mW
+        carrier_frequency ∈ all 40 BLE channels
+    - Export via DataExporter → data/processed/ml_dataset.csv + .npy
+    - Target labels (y):
+        REGRESSION  : sinr_db, ber, per (predict link quality)
+        BINARY CLASSIF : is_jammed (pj > threshold)
+        MULTI-CLASS : channel_quality = {GOOD, MARGINAL, POOR}
+
+6.2 Feature Matrix (X)
+    - Use FeatureEngineer(normalise=True) → 14-feature state vector
+    - Additional engineered features:
+        log_distance, snr_minus_sinr (= JSR effect), channel_offset
+
+6.3 Models to Implement (src/models/ml_baselines/)
+    - linear_regression.py     — Ridge regression for SINR/BER prediction
+    - logistic_regression.py   — Jammer detection (binary classification)
+    - random_forest.py         — RandomForestRegressor / Classifier
+    - gradient_boosting.py     — XGBoost / LightGBM (often best baseline)
+    - svm.py                   — SVM with RBF kernel
+    - knn.py                   — K-Nearest Neighbours (fast sanity check)
+
+6.4 Evaluation (src/evaluation/)
+    - Regression   : RMSE, MAE, R²
+    - Classification: Accuracy, Precision, Recall, F1, ROC-AUC
+    - Cross-validation: 5-fold stratified
+    - Feature importance: SHAP values (pip install shap)
+
+6.5 Files to Create:
+    src/models/__init__.py
+    src/models/ml_baselines/__init__.py
+    src/models/ml_baselines/linear_regression.py
+    src/models/ml_baselines/random_forest.py
+    src/models/ml_baselines/gradient_boosting.py
+    src/models/ml_baselines/svm.py
+    src/models/ml_baselines/knn.py
+    src/models/ml_baselines/trainer.py    — unified train/eval loop
+    src/evaluation/__init__.py
+    src/evaluation/metrics.py             — RMSE, MAE, R², F1, AUC
+    src/evaluation/cross_validation.py
+    src/evaluation/shap_analysis.py
+    notebooks/04_ml_baselines.ipynb
+
+6.6 Dependencies to add to requirements.txt:
+    scikit-learn>=1.3.0
+    xgboost>=2.0.0
+    lightgbm>=4.0.0
+    shap>=0.44.0
+    joblib>=1.3.0
+
+------------------------------------------------------------
+PHASE 7 — DEEP LEARNING (DL)
+  Status: NOT STARTED
+  Target location: src/models/deep_learning/
+------------------------------------------------------------
+
+Goal: Learn non-linear patterns in the 14-D state space that classical ML misses.
+      Three architectures in order of complexity: MLP → CNN → LSTM/Transformer.
+
+7.1 MLP (Multi-Layer Perceptron)
+    Input  : 14-feature normalised state vector
+    Output : [sinr_db, ber, per] (multi-output regression) OR jammer class
+    Architecture:
+      Input(14) → Dense(128, ReLU) → BN → Dropout(0.3)
+               → Dense(64, ReLU) → BN → Dropout(0.2)
+               → Dense(32, ReLU) → Output(3)
+    File: src/models/deep_learning/mlp.py
+
+7.2 CNN (1-D Convolutional Neural Network)
+    Why CNN for tabular/signal data?
+      - Captures local frequency-domain patterns in the received signal.
+      - When using raw IQ samples or shaped signal arrays as input (not just
+        the 14-scalar features), CNN can learn spectral jamming signatures.
+    Input options:
+      Option A: Reshaped 14-feature vector (1 × 14 × 1) — symbolic CNN
+      Option B: Raw received signal window (1 × N_samples) — preferred
+      Option C: Short-Time Fourier Transform (STFT) spectrogram (2D image)
+    Architecture (Option B — raw signal):
+      Input(N_samples, 1)
+        → Conv1D(32, kernel=7, ReLU) → MaxPool(2)
+        → Conv1D(64, kernel=5, ReLU) → MaxPool(2)
+        → Conv1D(128, kernel=3, ReLU) → GlobalAvgPool
+        → Dense(64, ReLU) → Output(n_classes or n_targets)
+    Architecture (Option C — STFT 2D):
+      Input(H, W, 1)  [spectrogram image]
+        → Conv2D(32, 3×3, ReLU) → MaxPool(2×2)
+        → Conv2D(64, 3×3, ReLU) → MaxPool(2×2)
+        → Flatten → Dense(128, ReLU) → Output
+    Tasks:
+      - Jammer TYPE detection: CW / Barrage / Sweep / None (multi-class)
+      - Jammer PRESENCE detection (binary)
+      - Signal quality estimation from raw IQ
+    File: src/models/deep_learning/cnn1d.py
+          src/models/deep_learning/cnn2d_spectrogram.py
+          src/preprocessing/signal_processor.py  (STFT, IQ windowing)
+
+7.3 LSTM / GRU (Temporal Sequence Models)
+    Why: BLE is a packet-based protocol. Temporal context across multiple
+         consecutive packets reveals jamming patterns (swept/barrage jammers
+         change over time; AFH decisions depend on channel history).
+    Input  : Sequence of T=10 consecutive state vectors (T × 14)
+    Output : Next-step link quality prediction OR AFH channel recommendation
+    Architecture:
+      Input(T=10, 14)
+        → LSTM(128, return_sequences=True)
+        → LSTM(64, return_sequences=False)
+        → Dense(32, ReLU) → Output
+    File: src/models/deep_learning/lstm.py
+          src/models/deep_learning/gru.py
+
+7.4 Transformer (Attention-Based Sequence Model)
+    Why: Self-attention over a packet history window can identify which
+         past time steps are most relevant to current jamming state.
+    Architecture:
+      Input(T, 14) → PosEncoding → MultiHeadAttention(heads=4, d=32)
+                  → LayerNorm → FFN → LayerNorm → Global Pool → Dense
+    File: src/models/deep_learning/transformer.py
+
+7.5 Training Infrastructure (src/training/)
+    src/training/__init__.py
+    src/training/trainer.py          — train loop, early stopping, LR scheduling
+    src/training/dataset.py          — PyTorch Dataset / DataLoader wrappers
+    src/training/callbacks.py        — ModelCheckpoint, TensorBoard logging
+    src/training/config.py           — TrainingConfig dataclass
+    src/training/losses.py           — Custom losses (weighted MSE for imbalanced BER)
+
+7.6 Evaluation Additions
+    - Confusion matrix for jammer type detection
+    - Learning curves (loss vs epoch)
+    - Grad-CAM / attention maps for interpretability
+
+7.7 Dependencies:
+    torch>=2.2.0              (PyTorch — recommended for flexibility)
+    torchvision>=0.17.0
+    tensorboard>=2.15.0
+    torchmetrics>=1.2.0
+    notebooks/05_dl_mlp.ipynb
+    notebooks/06_dl_cnn.ipynb
+    notebooks/07_dl_lstm_transformer.ipynb
+
+------------------------------------------------------------
+PHASE 8 — DEEP REINFORCEMENT LEARNING (DRL)
+  Status: NOT STARTED
+  Target location: src/rl/
+------------------------------------------------------------
+
+Goal: Train an agent to adaptively control BLE transmission parameters
+      (Tx power, channel, modulation index) to maximise link quality
+      under jamming — without a priori knowledge of the jammer strategy.
+
+8.1 Environment Design (Gymnasium-compatible)
+    File: src/rl/environment.py  — BLEJammingEnv(gym.Env)
+    State space (s_t): 14-feature normalised vector (Section 22)
+    Action space:
+      DISCRETE:
+        A_freq   : Choose one of 40 BLE channels (AFH decision)
+        A_power  : Choose Tx power level from {1, 5, 10, 20} dBm
+        Combined : Discrete(40 × 4 = 160) — flat discrete
+      CONTINUOUS (more flexible):
+        a = [delta_power ∈ [-3,+3] dBm, channel_index ∈ [0,39]]
+        → Box(low=[-3, 0], high=[3, 39])
+    Reward (Eq. 23):
+      R_t = w1·(1 - PER_t) + w2·SINR_t/30 - w3·P_t_mW
+    Episode:
+      - T=200 time steps per episode
+      - Each step = one BLE packet transmission
+      - Done if: PER > 0.9 for 10 consecutive steps (link broken)
+      - Jammer strategy changes randomly every 50 steps (adversarial)
+
+8.2 RL Algorithms (in order of recommended implementation)
+    DQN (Deep Q-Network)          — Start here; discrete actions
+      File: src/rl/agents/dqn.py
+      Net : MLP(14→128→64→|A|) with experience replay + target network
+      Good for: channel selection (discrete 40 channels)
+
+    DDPG (Deep Deterministic Policy Gradient) — Continuous actions
+      File: src/rl/agents/ddpg.py
+      Actor:  s_t → a_t (continuous power + channel)
+      Critic: (s_t, a_t) → Q-value
+      Good for: joint power + frequency optimisation
+
+    PPO (Proximal Policy Optimisation)  — Most robust; start with this
+      File: src/rl/agents/ppo.py
+      On-policy clipped surrogate objective
+      Works well for both discrete and continuous
+      Good for: full joint optimisation
+
+    SAC (Soft Actor-Critic)  — Best for continuous action spaces
+      File: src/rl/agents/sac.py
+      Maximum-entropy RL; automatically balances exploration vs exploitation
+      Good for: fine-grained power control
+
+8.3 RL Architecture
+    src/rl/__init__.py
+    src/rl/environment.py          — BLEJammingEnv (Gymnasium interface)
+    src/rl/agents/__init__.py
+    src/rl/agents/dqn.py           — DQN + replay buffer
+    src/rl/agents/ppo.py           — PPO with clipped objective
+    src/rl/agents/sac.py           — SAC for continuous control
+    src/rl/networks/__init__.py
+    src/rl/networks/actor.py       — Policy network
+    src/rl/networks/critic.py      — Value / Q-value network
+    src/rl/replay_buffer.py        — Experience replay (prioritised optional)
+    src/rl/trainer.py              — RL training loop, episode rollout
+    src/rl/evaluator.py            — Evaluation: cumulative reward, PER curve
+    src/training/rl_config.py      — RLTrainingConfig dataclass
+
+8.4 Training Tips
+    - Normalise observations: always use FeatureEngineer normalised output
+    - Reward shaping: add -0.5 penalty when PER > 0.5 (encourage link stability)
+    - Curriculum learning: start with weak jammer, gradually increase power
+    - Opponent: use a fixed jammer first, then a learned adversarial jammer
+    - Seeds: set_global_seed(42) before every training run
+
+8.5 Evaluation
+    - Cumulative reward per episode vs training steps
+    - Mean PER (lower is better) vs jammer power
+    - Channel selection heatmap (which channels agent prefers)
+    - Comparison table vs: random policy, fixed channel, DQN, PPO, SAC
+
+8.6 Dependencies:
+    gymnasium>=0.29.0
+    stable-baselines3>=2.2.0   (optional — provides DQN/PPO/SAC baselines)
+    shimmy>=1.3.0              (Gymnasium ↔ OpenAI Gym bridge)
+    notebooks/08_rl_environment.ipynb
+    notebooks/09_rl_dqn_training.ipynb
+    notebooks/10_rl_ppo_training.ipynb
+
+------------------------------------------------------------
+PHASE 9 — AGENTIC AI SYSTEM
+  Status: NOT STARTED
+  Target location: src/agent/
+------------------------------------------------------------
+
+Goal: Build an autonomous multi-component agent that:
+  1. Perceives the RF environment (state observation)
+  2. Plans a multi-step anti-jamming strategy
+  3. Executes actions (Tx power, channel, retransmit decisions)
+  4. Reflects / self-corrects based on outcomes
+  5. Can be queried in natural language ("Why did you switch channels?")
+
+9.1 Agent Architecture (LLM + RL Policy Hybrid)
+    The agent combines a trained RL policy (Phase 8) with an LLM-based
+    reasoning layer for explainability and meta-level planning.
+
+    Components:
+    ┌─────────────────────────────────────────────────────────┐
+    │                   BLE ANTI-JAMMER AGENT                 │
+    │                                                         │
+    │  Sensor → StateEncoder → RL Policy → ActionExecutor     │
+    │               ↑                           ↓             │
+    │          PhysicsEngine              BLEPhysicsEngine    │
+    │               ↑                           ↓             │
+    │         Observation Buffer          Simulation/Radio    │
+    │                                                         │
+    │  Reflector (LLM) ← Episode History ← Outcome Logger    │
+    │       ↓                                                  │
+    │  Strategy Adjuster → Curriculum / Hyperparameter Update │
+    └─────────────────────────────────────────────────────────┘
+
+9.2 Agent Components
+    src/agent/__init__.py
+    src/agent/core.py              — BLEAgent main class (orchestrator)
+    src/agent/perception.py        — StateEncoder: raw → normalised state
+    src/agent/memory.py            — EpisodicMemory: stores past episodes
+                                      ObservationBuffer: sliding window T=10
+    src/agent/planner.py           — StrategyPlanner:
+                                      SHORT-TERM: RL policy action
+                                      LONG-TERM: heuristic / LLM-guided plan
+    src/agent/executor.py          — ActionExecutor: translates agent action
+                                      to SimulationConfig parameter changes
+    src/agent/reflector.py         — Reflection module:
+                                      Analyses episode logs
+                                      Identifies failure patterns
+                                      Suggests curriculum changes
+    src/agent/explainer.py         — Natural language explanation of decisions
+                                      (can be backed by LLM API or rule-based)
+    src/agent/tools.py             — Tool functions the agent can call:
+                                      run_simulation(), sweep_channels(),
+                                      estimate_jammer_power(), save_report()
+
+9.3 Agentic Loop (one episode)
+    for step in range(T_max):
+        state = engine.simulate_packet()            # observe
+        norm_state = encoder.encode(state)          # preprocess
+        action = policy.select_action(norm_state)   # RL decision
+        executor.apply(action, config)              # apply to env
+        result = engine.simulate_packet()           # execute
+        memory.store(state, action, result)         # remember
+        if reflector.should_reflect(step):
+            reflector.analyse_and_adapt(memory)     # self-correct
+    explanation = explainer.summarise(memory)       # explain
+
+9.4 Tool-Calling Agent (LLM-Backed)
+    If integrating with an LLM (Gemini / GPT-4 / Claude):
+    - Define tools as Python functions with JSON schemas
+    - LLM calls: run_simulation(), get_channel_quality(), export_report()
+    - System prompt: "You are an anti-jamming controller for BLE 5.4.
+      Your goal is to maximise packet success rate under adversarial jamming."
+    - The LLM interprets SINR/PER values and selects actions
+    - Useful for: explainability, operator queries, adaptive strategy
+
+9.5 Multi-Agent Extension (Future)
+    - Agent_1: Anti-jammer (maximise PSR) — DEFENDER
+    - Agent_2: Adversarial jammer (minimise PSR) — ATTACKER
+    - Train as a two-player zero-sum game (MARL)
+    - Framework: PettingZoo (multi-agent Gymnasium extension)
+
+9.6 Files to Create:
+    src/agent/__init__.py
+    src/agent/core.py
+    src/agent/perception.py
+    src/agent/memory.py
+    src/agent/planner.py
+    src/agent/executor.py
+    src/agent/reflector.py
+    src/agent/explainer.py
+    src/agent/tools.py
+    notebooks/11_agent_demo.ipynb
+    notebooks/12_marl_attacker_defender.ipynb
+
+9.7 Dependencies:
+    pettingzoo>=1.24.0          (multi-agent environments)
+    google-generativeai>=0.5.0  (Gemini API for LLM reflector)
+    openai>=1.0.0               (optional: GPT-4 backend)
+
+================================================================================
+  SECTION 4: RECOMMENDED IMPLEMENTATION ORDER
+================================================================================
+
+  Step  1  ✓  Fix Friis bug (DONE — see Phase 1 bug fix notes)
+  Step  2  ✓  Complete test suite 147/147 (DONE after Friis fix)
+  Step  3     Run: python src/main.py all  (verify scenarios work)
+  Step  4     Phase 6: Generate ML dataset (50k+ simulation records)
+  Step  5     Phase 6: Train and evaluate classical ML baselines
+  Step  6     Phase 7: MLP on 14-feature vectors
+  Step  7     Phase 7: CNN on raw received signal windows
+  Step  8     Phase 7: LSTM on packet-sequence history
+  Step  9     Phase 7: Transformer attention model
+  Step 10     Phase 8: Build BLEJammingEnv (Gymnasium)
+  Step 11     Phase 8: Train DQN (channel selection only)
+  Step 12     Phase 8: Train PPO (joint power + channel)
+  Step 13     Phase 8: Train SAC (continuous fine-grained control)
+  Step 14     Phase 9: Build BLEAgent core with RL policy integration
+  Step 15     Phase 9: Add episodic memory and reflection loop
+  Step 16     Phase 9: Add LLM explainer (Gemini API)
+  Step 17     Phase 9: Multi-agent attacker/defender game
+
+================================================================================
+  SECTION 5: KEY DESIGN DECISIONS & ASSUMPTIONS
+================================================================================
+
+1. PHYSICS MODEL
+   - Free-space Friis propagation (path loss exponent = 2.0).
+   - Real indoor channels have exponent 2.5–4.0 → add in Phase 6 config.
+   - BER estimated from SNR via Q-function approximation (AWGN assumption).
+   - Real GFSK has non-coherent detection loss of ~1 dB not yet modelled.
+
+2. JAMMER MODEL
+   - Phase 1 uses CW (spot) jammer only.
+   - Phase 7/8 should add: barrage, swept-CW, reactive, FHSS jammers.
+   - File: src/physics/jammer.py (stub — implement in Phase 7).
+
+3. CHANNEL MODEL
+   - Phase 1 uses free-space path loss only.
+   - Phase 6+ should add: Rayleigh fading, shadowing, multipath.
+   - File: src/physics/channel.py (stub — implement in Phase 6/7).
+
+4. STATE SPACE
+   - 14 features match Section 22 specification exactly.
+   - For LSTM/CNN: extend to include raw signal windows or packet history.
+
+5. REWARD FUNCTION
+   - Eq. 23: R = w1·PSR + w2·SINR/30 - w3·P_t_mW
+   - Weights: w1=1.0, w2=1.0, w3=0.1 (default in constants.py)
+   - Tune weights in Phase 8: higher w3 = more power-efficient agent.
+
+6. REPRODUCIBILITY
+   - Always use set_global_seed(seed) before dataset generation and training.
+   - Save seed, config, and model checkpoints together.
+   - Use generate_packet_seeds(base_seed, n) for per-packet determinism.
+
+================================================================================
+  SECTION 6: DIRECTORY STRUCTURE (FINAL TARGET STATE)
+================================================================================
+
+ble_narrowband/
+├── src/
+│   ├── physics/           ✓ Phase 1
+│   ├── preprocessing/     ✓ Phase 2
+│   ├── visualization/     ✓ Phase 3
+│   ├── utils/             ✓ Phase 4
+│   ├── models/
+│   │   ├── ml_baselines/  → Phase 6
+│   │   └── deep_learning/ → Phase 7
+│   ├── training/          → Phase 7
+│   ├── evaluation/        → Phase 6+
+│   ├── rl/
+│   │   ├── agents/        → Phase 8
+│   │   └── networks/      → Phase 8
+│   └── agent/             → Phase 9
+├── tests/                 ✓ Phase 5
+├── data/
+│   ├── raw/               → Phase 6 outputs
+│   └── processed/         → Phase 6 outputs
+├── notebooks/             → Phases 6–9
+└── outputs/               → All generated artifacts
+
+================================================================================
+  SECTION 7: HOW AN AI AGENT SHOULD USE THIS DOCUMENT
+================================================================================
+
+When an AI coding assistant (Claude, Gemini, GPT-4, etc.) picks up this
+project for the next development session, it should:
+
+1. READ:   CLAUDE.md          (coding standards — always follow these)
+2. READ:   directory_structure.txt  (this file — understand what exists)
+3. READ:   DEVELOPMENT_ROADMAP.txt  (this file — understand what to build next)
+4. CHECK:  STRUCTURE.md        (integration guide and equation mapping)
+5. RUN:    python -m pytest tests/ -v  (confirm all 147 pass before coding)
+6. RUN:    python src/main.py 1        (confirm engine works end-to-end)
+
+Then proceed to the NEXT INCOMPLETE phase based on status markers above.
+
+Key invariants to maintain:
+- All new code must pass the existing 147 tests.
+- All new modules need unit tests in tests/.
+- Type hints, Google docstrings, and 88-char lines are mandatory (CLAUDE.md).
+- Never use print() for debugging — use LoggerFactory.get_logger(__name__).
+- All configs go in configs/ as YAML or dataclasses, never hardcoded.
+- Set random seeds before every experiment for reproducibility.
+
+================================================================================
+  SECTION 8: QUICK COMMAND REFERENCE
+================================================================================
+
+  Install project:
+    pip install -e .
+
+  Run all simulation scenarios:
+    python src/main.py all
+
+  Run specific scenario:
+    python src/main.py 1      # Basic packet
+    python src/main.py 2      # Jammer power sweep
+    python src/main.py 3      # Distance sweep
+    python src/main.py 4      # AFH channel analysis
+
+  Run tests:
+    python -m pytest tests/ -v --tb=short
+
+  Run tests with coverage:
+    python -m pytest tests/ --cov=src --cov-report=term-missing
+
+  Generate ML dataset (once Phase 6 is implemented):
+    python scripts/generate_dataset.py --n-packets 50000 --seed 42
+
+  Train ML baselines (Phase 6):
+    python scripts/train_baselines.py --config configs/ml_config.yaml
+
+  Train RL agent (Phase 8):
+    python scripts/train_rl.py --agent ppo --episodes 5000 --seed 42
+
+================================================================================
+  END OF DOCUMENT
+  Version: 1.0 | Updated: June 2026
+  Next update: After Phase 6 (ML Baselines) is complete
+================================================================================

@@ -1,0 +1,250 @@
+# Bluetooth BLE Jamming Physics Simulation Configuration
+
+# =============================================================================
+# SIMULATION PARAMETERS
+# =============================================================================
+simulation:
+  # Simulation duration
+  duration_ms: 1000                    # Total simulation time
+  num_packets: 100                     # Number of packets to simulate
+  
+  # Sampling
+  sample_rate_hz: 16e6                 # 16 MHz (16 samples/symbol)
+  samples_per_symbol: 16               # Oversampling factor
+  
+  # Reproducibility
+  random_seed: 42
+
+# =============================================================================
+# TRANSMITTER CONFIGURATION
+# =============================================================================
+transmitter:
+  # Power settings
+  tx_power_dbm: 10                     # Transmit power (10 dBm typical)
+  tx_power_mw: 10                      # Equivalent in mW
+  
+  # Frequency & Modulation
+  carrier_frequency_mhz: 2402          # Default ISM band frequency
+  modulation_type: "GFSK"              # Always GFSK for BLE
+  modulation_index: 0.50               # h parameter (0.45-0.55 spec range)
+  
+  # Signal parameters
+  tx_amplitude: 1.0                    # Constant envelope amplitude
+  symbol_duration_us: 1.0              # 1 microsecond per symbol
+  
+  # Payload
+  payload_bits: 216                    # 27 bytes (typical)
+  min_payload_bits: 0
+  max_payload_bits: 2008               # 251 bytes maximum
+  
+  # Antenna
+  tx_antenna_gain_dbi: 0               # Isotropic antenna (0 dBi reference)
+
+# =============================================================================
+# RECEIVER CONFIGURATION
+# =============================================================================
+receiver:
+  # Frontend
+  receiver_bandwidth_hz: 1e6            # 1 MHz receiver bandwidth
+  rx_antenna_gain_dbi: 0                # Isotropic antenna
+  noise_figure_db: 10                   # Typical receiver NF
+  
+  # Sensitivity
+  sensitivity_dbm: -70                  # Typical BLE receiver sensitivity
+  
+  # Temperature
+  system_temperature_k: 290             # Room temperature (17°C)
+
+# =============================================================================
+# CHANNEL CONFIGURATION
+# =============================================================================
+channel:
+  # Path loss model
+  path_loss_model: "friis"              # Friis (free space)
+  path_loss_exponent: 2.0               # Free space exponent
+  
+  # Propagation
+  propagation_distance_m: 10            # Default distance
+  distance_min_m: 0.1
+  distance_max_m: 1000
+  
+  # Fading
+  fading_type: "none"                   # "none", "rayleigh", "rician"
+  rayleigh_sigma: 0.1                   # Rayleigh scale parameter
+  
+  # Shadowing
+  shadowing_std_db: 5                   # Log-normal shadowing
+
+# =============================================================================
+# JAMMER CONFIGURATION
+# =============================================================================
+jammer:
+  # Enable/disable
+  enabled: false                        # Set true to enable jamming
+  
+  # Power settings
+  jammer_power_dbm: 20                  # Jammer power level
+  jammer_power_mw: 100                  # 100 mW
+  
+  # Frequency
+  jammer_frequency_mhz: 2402            # Can target any frequency
+  jammer_frequency_target: "signal"    # "signal", "fixed", "sweep"
+  
+  # Modulation
+  jammer_type: "cw_spot"                # "cw_spot", "cw_sweep", "barrage", "multitone"
+  jam_bandwidth_hz: 2e6                 # For sweep/barrage types
+  
+  # Characteristics
+  phase_random: true                    # Random phase initialization
+  duty_cycle: 1.0                       # 100% duty cycle (CW)
+
+# =============================================================================
+# NOISE CONFIGURATION
+# =============================================================================
+noise:
+  # Thermal noise
+  thermal_enabled: true
+  
+  # AWGN
+  awgn_enabled: true
+  awgn_variance: "from_snr"            # Compute from target SNR or specify
+  
+  # Other interference
+  adjacent_channel_interference: false  # Adjacent channel leakage
+  other_ism_interference: false         # WiFi/Zigbee interference
+
+# =============================================================================
+# AFH (ADAPTIVE FREQUENCY HOPPING) CONFIGURATION
+# =============================================================================
+afh:
+  enabled: true                         # Enable frequency hopping
+  num_channels: 40                      # All 40 BLE channels
+  channel_spacing_mhz: 2                # 2 MHz spacing
+  base_frequency_mhz: 2402              # ISM band start
+  
+  # Hopping pattern
+  hopping_pattern: "random"             # "random", "sequential", "bad_channels"
+  hop_period_ms: 1.25                   # Standard BLE hop period
+  
+  # Channel classification
+  bad_channel_threshold_db: -30         # RSSI threshold for bad channel
+  min_good_channels: 20                 # AFH minimum
+
+# =============================================================================
+# PERFORMANCE METRICS THRESHOLDS
+# =============================================================================
+metrics:
+  # BER/PER targets
+  target_ber: 1e-5                      # 10 ppm
+  target_per: 0.1                       # 10% frame error rate
+  
+  # SNR/SINR targets
+  target_snr_db: 10                     # Minimum SNR for good reception
+  target_sinr_db: 6                     # Minimum SINR with jamming
+  
+  # RSSI thresholds
+  min_rssi_dbm: -120                    # Receiver noise floor
+  max_rssi_dbm: 0                       # Maximum (saturation)
+
+# =============================================================================
+# REINFORCEMENT LEARNING CONFIGURATION
+# =============================================================================
+reinforcement_learning:
+  # State space
+  state_features: 14                    # 14 features per state
+  state_normalization: true             # Normalize to [0,1]
+  
+  # Reward function (Equation 23)
+  reward_weights:
+    w1_throughput: 1.0                  # Weight for packet success rate
+    w2_quality: 1.0                     # Weight for SINR
+    w3_power: 0.1                       # Weight for power consumption
+  
+  # Action space (for agent control)
+  action_space:
+    tx_power_levels: 8                  # Discrete power levels
+    frequency_hopping: true             # Can select next hop frequency
+    modulation_index: false             # Can adjust h (future)
+
+# =============================================================================
+# DATA LOGGING & OUTPUT
+# =============================================================================
+output:
+  # File paths
+  output_dir: "./outputs"
+  figures_dir: "./outputs/figures"
+  logs_dir: "./outputs/logs"
+  datasets_dir: "./outputs/datasets"
+  
+  # Logging
+  log_level: "INFO"                     # DEBUG, INFO, WARNING, ERROR
+  log_to_file: true
+  log_format: "json"                    # "json" or "csv"
+  
+  # Data export
+  save_raw_signals: false               # Save TX/RX waveforms (space-intensive)
+  save_packet_results: true             # Save per-packet metrics
+  save_aggregate_stats: true            # Save statistics summaries
+  
+  # Plotting
+  auto_generate_plots: true
+  plot_format: "png"                    # "png", "pdf", "eps"
+  dpi: 150
+
+# =============================================================================
+# SWEEP CONFIGURATIONS (For parameter studies)
+# =============================================================================
+sweeps:
+  # Distance sweep
+  distance_sweep:
+    enabled: false
+    start_m: 1
+    stop_m: 100
+    num_points: 20
+    packets_per_point: 10
+  
+  # Jammer power sweep
+  jammer_power_sweep:
+    enabled: false
+    start_dbm: -10
+    stop_dbm: 30
+    num_points: 20
+    packets_per_point: 10
+  
+  # Frequency sweep (AFH analysis)
+  frequency_sweep:
+    enabled: false
+    num_frequencies: 40                 # All BLE channels
+    packets_per_frequency: 5
+  
+  # SNR sweep (for link degradation curve)
+  snr_sweep:
+    enabled: false
+    start_db: -10
+    stop_db: 20
+    step_db: 1
+    packets_per_snr: 20
+
+# =============================================================================
+# ADVANCED PARAMETERS
+# =============================================================================
+advanced:
+  # Numerical precision
+  float_precision: "float32"            # "float32" or "float64"
+  snr_min_threshold_db: -20
+  snr_max_threshold_db: 50
+  
+  # Cross-correlation assumptions
+  signals_uncorrelated: true            # Standard assumption
+  
+  # Fading model parameters
+  num_multipath_components: 1           # 1 = no fading, >1 = Rayleigh
+  max_doppler_hz: 10                    # For mobile scenarios
+  
+  # Physics engine
+  use_approximate_ber: true             # Faster computation
+  ber_lookup_table: true                # Use precomputed BER table
+  
+  # Verification
+  validate_equations: true              # Runtime equation verification
+  warn_on_invalid_params: true
